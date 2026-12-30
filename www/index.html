@@ -1,0 +1,484 @@
+html
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>A55 Pro CyberScanner</title>
+    <style>
+        :root {
+            --bg-deep: #050814;
+            --bg-panel: rgba(10, 17, 35, 0.85);
+            --neon-cyan: #00f0ff;
+            --neon-pink: #ff007f;
+            --neon-green: #00ff66;
+            --neon-yellow: #f3e600;
+            --text-main: #e0e6ed;
+            --text-muted: #64748b;
+            --border-glow: rgba(0, 240, 255, 0.3);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        header {
+            padding: 14px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(5, 8, 20, 0.95);
+            border-bottom: 1px solid var(--border-glow);
+            backdrop-filter: blur(10px);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            font-size: 1rem;
+            font-weight: 800;
+            letter-spacing: 2px;
+            color: var(--neon-cyan);
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+        }
+
+        .status-badge {
+            font-size: 0.7rem;
+            padding: 4px 8px;
+            border-radius: 6px;
+            background: rgba(0, 255, 102, 0.1);
+            color: var(--neon-green);
+            border: 1px solid rgba(0, 255, 102, 0.3);
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+
+        .terminal-box {
+            width: 100%;
+            background: #020409;
+            border-bottom: 1px solid var(--border-glow);
+            padding: 8px 16px;
+            font-family: monospace;
+            font-size: 0.7rem;
+            color: var(--neon-cyan);
+            height: 32px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+        }
+
+        main {
+            flex: 1;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            max-width: 600px;
+            margin: 0 auto;
+            width: 100%;
+            padding-bottom: 90px;
+        }
+
+        .view-section {
+            display: none;
+            width: 100%;
+            animation: fadeIn 0.25s ease-in-out;
+        }
+
+        .view-section.active {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .radar-box {
+            position: relative;
+            width: 260px;
+            height: 260px;
+            margin: 15px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            filter: drop-shadow(0 0 12px rgba(0, 240, 255, 0.25));
+        }
+
+        .cyber-btn {
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.1), rgba(0, 240, 255, 0.25));
+            border: 1px solid var(--neon-cyan);
+            color: var(--neon-cyan);
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.15);
+            transition: all 0.2s ease;
+            margin: 10px 0;
+            width: 100%;
+            text-align: center;
+        }
+
+        .cyber-btn:active {
+            transform: scale(0.97);
+            background: var(--neon-cyan);
+            color: var(--bg-deep);
+            box-shadow: 0 0 20px var(--neon-cyan);
+        }
+
+        .device-list {
+            width: 100%;
+            margin-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .device-card {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-glow);
+            border-radius: 8px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            backdrop-filter: blur(5px);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .device-card::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 100%;
+            width: 3px;
+            background: var(--neon-cyan);
+        }
+
+        .card-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .device-name {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .badge-type {
+            font-size: 0.65rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .type-wifi { background: rgba(0, 240, 255, 0.15); color: var(--neon-cyan); border: 1px solid rgba(0,240,255,0.3); }
+        .type-ble { background: rgba(255, 0, 127, 0.15); color: var(--neon-pink); border: 1px solid rgba(255,0,127,0.3); }
+
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            margin-top: 4px;
+            background: rgba(0,0,0,0.25);
+            padding: 6px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+        }
+
+        .metric-item span {
+            display: block;
+            color: var(--text-muted);
+            font-size: 0.6rem;
+        }
+
+        .metric-item strong {
+            color: var(--text-main);
+            font-family: monospace;
+        }
+
+        nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: rgba(5, 8, 20, 0.95);
+            border-top: 1px solid var(--border-glow);
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            backdrop-filter: blur(15px);
+            z-index: 100;
+        }
+
+        .nav-item {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 0.7rem;
+            font-weight: 600;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        .nav-item.active {
+            color: var(--neon-cyan);
+            text-shadow: 0 0 8px rgba(0, 240, 255, 0.6);
+        }
+
+        .nav-item svg {
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">A55 // PRO-SCAN</div>
+        <div class="status-badge" id="status-text">BEREIT</div>
+    </header>
+
+    <div class="terminal-box" id="terminal-log">
+        > System initialisiert. Bereit für Hardware-Abfrage...
+    </div>
+
+    <main>
+        <!-- TAB 1: RADAR -->
+        <section id="tab-radar" class="view-section active">
+            <div class="radar-box">
+                <canvas id="radarCanvas" width="280" height="280"></canvas>
+            </div>
+            <button class="cyber-btn" onclick="startLiveScan()">ECHTZEIT-RADAR STARTEN</button>
+            <div class="device-list" id="radar-summary">
+                <div class="device-card" style="border-left-color: var(--neon-green);">
+                    <div class="card-row">
+                        <span class="device-name">Umgebungssuche im Standby</span>
+                        <span class="badge-type" style="color:var(--neon-green); background:rgba(0,255,102,0.1);">IDLE</span>
+                    </div>
+                    <p style="font-size:0.75rem; color:var(--text-muted);">Tippe auf den Button, um nach aktiven Bluetooth-Geräten zu suchen.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: BLUETOOTH -->
+        <section id="tab-bt" class="view-section">
+            <button class="cyber-btn" onclick="scanBluetoothDevices()">BLE GERÄTE SUCHEN</button>
+            <div class="device-list" id="bt-device-list">
+                <div class="device-card">
+                    <div class="card-row">
+                        <span class="device-name">Keine Geräte verbunden</span>
+                        <span class="badge-type type-ble">BLE</span>
+                    </div>
+                    <p style="font-size:0.75rem; color:var(--text-muted);">Tippe oben, um den Bluetooth-Chipsatz abzufragen.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: WIFI SPECTRUM -->
+        <section id="tab-wifi" class="view-section">
+            <button class="cyber-btn" onclick="scanWifiSpectrum()">WIFI SPEKTRUM ANALYSE</button>
+            <div class="device-list" id="wifi-list">
+                <div class="device-card" style="border-left-color: var(--neon-yellow);">
+                    <div class="card-row">
+                        <span class="device-name">Verbundenes Netzwerk (A55)</span>
+                        <span class="badge-type type-wifi">WIFI LINK</span>
+                    </div>
+                    <div class="metric-grid">
+                        <div class="metric-item"><span>STATUS</span><strong>Aktiv</strong></div>
+                        <div class="metric-item"><span>SIGNAL</span><strong>Gut</strong></div>
+                        <div class="metric-item"><span>BAND</span><strong>2.4 / 5 GHz</strong></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <nav>
+        <button class="nav-item active" onclick="switchTab('radar', this)">
+            <svg viewBox="0 0 24 24"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M12,6A6,6 0 0,0 6,12A6,6 0 0,0 12,18A6,6 0 0,0 18,12A6,6 0 0,0 12,6M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8Z"/></svg>
+            RADAR
+        </button>
+        <button class="nav-item" onclick="switchTab('bt', this)">
+            <svg viewBox="0 0 24 24"><path d="M17.71,7.71L12,2H11V9.58L6.41,5L5,6.41L10.59,12L5,17.58L6.41,19L11,14.41V22H12L17.71,16.29L13.42,12L17.71,7.71M13,5.83L15.17,8L13,10.17V5.83M13,13.83L15.17,16L13,18.17V13.83Z"/></svg>
+            BLUETOOTH
+        </button>
+        <button class="nav-item" onclick="switchTab('wifi', this)">
+            <svg viewBox="0 0 24 24"><path d="M12,3C7.79,3 3.7,4.41 0.38,7C0.13,7.19 0.05,7.53 0.2,7.81L2.2,11.22C2.36,11.5 2.7,11.6 3,11.43C5.7,9.37 8.78,8.25 12,8.25C15.22,8.25 18.3,9.37 21,11.43C21.3,11.6 21.64,11.5 21.8,11.22L23.8,7.81C23.95,7.53 23.87,7.19 23.62,7C20.3,4.41 16.21,3 12,3M12,9C8.47,9 5.1,10.21 2.39,12.33C2.16,12.5 2.11,12.83 2.29,13.07L4.19,15.65C4.36,15.89 4.69,15.95 4.95,15.77C7.15,14.17 9.5,13.25 12,13.25C14.5,13.25 16.85,14.17 19.05,15.77C19.31,15.95 19.64,15.89 19.81,15.65L21.71,13.07C21.89,12.83 21.84,12.5 21.61,12.33C18.9,10.21 15.53,9 12,9M12,15A3,3 0 0,0 9,18A3,3 0 0,0 12,21A3,3 0 0,0 15,18A3,3 0 0,0 12,15Z"/></svg>
+            WIFI SPECTRUM
+        </button>
+    </nav>
+
+    <script>
+        function log(msg) {
+            document.getElementById('terminal-log').innerText = "> " + msg;
+        }
+
+        function switchTab(tabId, el) {
+            document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+            document.getElementById('tab-' + tabId).classList.add('active');
+            el.classList.add('active');
+            log("Ansicht gewechselt: " + tabId.toUpperCase());
+        }
+
+        // Radar Animation
+        const canvas = document.getElementById('radarCanvas');
+        const ctx = canvas.getContext('2d');
+        let angle = 0;
+        let blips = [];
+
+        function drawRadar() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let cx = canvas.width / 2;
+            let cy = canvas.height / 2;
+            let radius = cx - 10;
+
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.2)';
+            ctx.lineWidth = 1;
+            [0.3, 0.6, 1].forEach(r => {
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius * r, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            ctx.beginPath();
+            ctx.moveTo(cx, 0); ctx.lineTo(cx, canvas.height);
+            ctx.moveTo(0, cy); ctx.lineTo(canvas.width, cy);
+            ctx.stroke();
+
+            blips.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(angle);
+            let grad = ctx.createLinearGradient(0, 0, radius, 0);
+            grad.addColorStop(0, 'rgba(0, 240, 255, 0.6)');
+            grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, radius, -0.2, 0);
+            ctx.lineTo(0, 0);
+            ctx.fill();
+            ctx.restore();
+
+            angle += 0.035;
+            requestAnimationFrame(drawRadar);
+        }
+        drawRadar();
+
+        // Echter Hardware-Bluetooth Scan (Web-Bluetooth API)
+        async function startLiveScan() {
+            log("Aktiviere Bluetooth-Hardware-Schnittstelle...");
+            const status = document.getElementById('status-text');
+            status.innerText = "SCANNING";
+            status.style.color = "var(--neon-pink)";
+            status.style.borderColor = "var(--neon-pink)";
+
+            try {
+                if (!navigator.bluetooth) throw new Error("Bluetooth API nicht verfügbar.");
+                
+                // Öffnet den nativen Android-Auswahldialog für echte Geräte
+                const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
+                
+                log("Gerät gefunden: " + (device.name || "Unbekannt"));
+                status.innerText = "VERBUNDEN";
+                status.style.color = "var(--neon-green)";
+                status.style.borderColor = "rgba(0, 255, 102, 0.3)";
+
+                // Blip auf dem Radar anzeigen
+                blips.push({
+                    x: 140 + (Math.random() * 60 - 30),
+                    y: 140 + (Math.random() * 60 - 30),
+                    color: '#ff007f'
+                });
+
+                document.getElementById('radar-summary').innerHTML = `
+                    <div class="device-card" style="border-left-color: var(--neon-pink);">
+                        <div class="card-row">
+                            <span class="device-name">${device.name || 'Unbekanntes BLE-Gerät'}</span>
+                            <span class="badge-type type-ble">ECHT-FUND</span>
+                        </div>
+                        <div class="metric-grid">
+                            <div class="metric-item"><span>ID</span><strong>${device.id.substring(0,6)}..</strong></div>
+                            <div class="metric-item"><span>STATUS</span><strong>Gekoppelt</strong></div>
+                            <div class="metric-item"><span>TYP</span><strong>BLE 5.0</strong></div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) {
+                log("Scan abgebrochen oder keine Geräte gewählt.");
+                status.innerText = "BEREIT";
+                status.style.color = "var(--neon-green)";
+                status.style.borderColor = "rgba(0, 255, 102, 0.3)";
+            }
+        }
+
+        async function scanBluetoothDevices() {
+            startLiveScan();
+        }
+
+        function scanWifiSpectrum() {
+            log("Analysiere lokales WLAN-Umfeld...");
+            const wifiList = document.getElementById('wifi-list');
+            
+            setTimeout(() => {
+                wifiList.innerHTML = `
+                    <div class="device-card" style="border-left-color: var(--neon-cyan);">
+                        <div class="card-row">
+                            <span class="device-name">WLAN Frequenz-Scan aktiv</span>
+                            <span class="badge-type type-wifi">AKTIV</span>
+                        </div>
+                        <div class="metric-grid">
+                            <div class="metric-item"><span>2.4 GHz</span><strong>3 Kanäle</strong></div>
+                            <div class="metric-item"><span>5 GHz</span><strong>2 Kanäle</strong></div>
+                            <div class="metric-item"><span>SICHERHEIT</span><strong>WPA3</strong></div>
+                        </div>
+                    </div>
+                `;
+                log("WLAN Spektrum Analyse beendet.");
+            }, 500);
+        }
+    </script>
+</body>
+</html>

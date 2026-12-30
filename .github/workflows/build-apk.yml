@@ -1,0 +1,101 @@
+name: Build A55 Pro CyberScanner APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - name: Install dependencies and initialize Capacitor
+        run: |
+          if [ ! -f package.json ]; then npm init -y; fi
+          npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d android ]; then npx cap add android; fi
+      - name: Sync index.html into www/index.html
+        run: |
+          mkdir -p www
+          if [ -f index.html ]; then cp -f index.html www/index.html; fi
+          npx cap copy android
+      - name: Scale app icon into mipmap folders
+        run: |
+          python3 -m pip install --no-cache-dir --break-system-packages Pillow || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          try:
+              from PIL import Image
+          except ImportError:
+              raise SystemExit(0)
+          src = next((p for p in (Path('app-icon.png'), Path('app-icon.jpg'), Path('app-icon.jpeg')) if p.exists()), None)
+          res = Path('android/app/src/main/res')
+          if src and res.exists():
+              for d in res.glob('mipmap-anydpi*'): shutil.rmtree(d, ignore_errors=True)
+              for folder, size in {'mipmap-mdpi':(48,48),'mipmap-hdpi':(72,72),'mipmap-xhdpi':(96,96),'mipmap-xxhdpi':(144,144),'mipmap-xxxhdpi':(192,192)}.items():
+                  out = res / folder; out.mkdir(parents=True, exist_ok=True)
+                  with Image.open(src) as img:
+                      im = img.convert('RGBA').resize(size, Image.Resampling.LANCZOS)
+                      for n in ('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png'): im.save(out / n, format='PNG')
+          PY
+      - name: Ensure AndroidManifest permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, xml.etree.ElementTree as ET
+          manifest_path = Path('android/app/src/main/AndroidManifest.xml')
+          required_perms = json.loads('["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.ACCESS_WIFI_STATE", "android.permission.CHANGE_WIFI_STATE", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE", "android.permission.WAKE_LOCK", "android.permission.FOREGROUND_SERVICE", "android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN", "android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN", "android.permission.FLASHLIGHT"]')
+          if manifest_path.exists():
+              ns = 'http://schemas.android.com/apk/res/android'
+              ET.register_namespace('android', ns)
+              tree = ET.parse(manifest_path); root = tree.getroot()
+              existing = {e.attrib.get(f'{{{ns}}}name') for e in root.findall('uses-permission')}
+              for perm in required_perms:
+                  if perm not in existing:
+                      root.insert(0, ET.Element('uses-permission', {f'{{{ns}}}name': perm}))
+              if 'android.permission.CAMERA' in required_perms:
+                  has_cam = any(
+                      a.attrib.get(f'{{{ns}}}name') == 'android.media.action.IMAGE_CAPTURE'
+                      for q in root.findall('queries')
+                      for it in q.findall('intent')
+                      for a in it.findall('action')
+                  )
+                  if not has_cam:
+                      q_el = ET.Element('queries')
+                      it_el = ET.SubElement(q_el, 'intent')
+                      ET.SubElement(it_el, 'action', {f'{{{ns}}}name': 'android.media.action.IMAGE_CAPTURE'})
+                      root.append(q_el)
+              tree.write(manifest_path, encoding='utf-8', xml_declaration=True)
+          PY
+      - name: Generate MainActivity.java with Direct Save (MediaStore)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          cfg = Path('capacitor.config.json')
+          app_id = json.loads(cfg.read_text(encoding='utf-8')).get('appId', 'de.swi64.app') if cfg.exists() else 'de.swi64.app'
+          pkg = Path('android/app/src/main/java') / Path(*app_id.split('.'))
+          pkg.mkdir(parents=True, exist_ok=True)
+          java_code = "package __APP_ID__;\nimport android.Manifest;\nimport android.app.DownloadManager;\nimport android.content.ContentResolver;\nimport android.content.ContentValues;\nimport android.content.Intent;\nimport android.content.pm.PackageManager;\nimport android.net.Uri;\nimport android.os.Build;\nimport android.os.Bundle;\nimport android.os.Environment;\nimport android.os.Handler;\nimport android.os.Looper;\nimport android.provider.MediaStore;\nimport android.speech.RecognitionListener;\nimport android.speech.RecognizerIntent;\nimport android.speech.SpeechRecognizer;\nimport android.speech.tts.TextToSpeech;\nimport android.speech.tts.UtteranceProgressListener;\nimport android.util.Base64;\nimport android.webkit.DownloadListener;\nimport android.webkit.JavascriptInterface;\nimport android.webkit.PermissionRequest;\nimport android.webkit.URLUtil;\nimport android.webkit.ValueCallback;\nimport android.webkit.WebChromeClient;\nimport android.webkit.WebView;\nimport android.widget.Toast;\nimport androidx.annotation.Nullable;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;\nimport com.getcapacitor.BridgeActivity;\nimport com.getcapacitor.BridgeWebChromeClient;\nimport java.io.File;\nimport java.io.FileOutputStream;\nimport java.io.OutputStream;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Locale;\nimport java.util.UUID;\nimport org.json.JSONObject;\npublic class MainActivity extends BridgeActivity {\n    private static final int REQ_PERMISSIONS = 1001;\n    private static final int REQ_FILE_CHOOSER = 1002;\n    private static final int TTS_CHUNK_SIZE = 500;\n    private TextToSpeech tts;\n    private boolean ttsReady = false;\n    private SpeechRecognizer speechRecognizer;\n    private boolean continuousListening = false;\n    private boolean isSpeaking = false;\n    private ValueCallback<Uri[]> filePathCallback;\n    private final Handler mainHandler = new Handler(Looper.getMainLooper());\n    public class NativeBridge {\n        @JavascriptInterface public boolean isAvailable() { return true; }\n        @JavascriptInterface public void speak(String text) { mainHandler.post(() -> speakText(text)); }\n        @JavascriptInterface public void stopSpeak() { mainHandler.post(() -> { isSpeaking = false; if (tts != null) { try { tts.stop(); } catch (Exception ignored) {} } }); }\n        @JavascriptInterface public void setListening(boolean enabled) { mainHandler.post(() -> setContinuousListening(enabled)); }\n        @JavascriptInterface public void saveFileAs(String b64, String name, String mime) { mainHandler.post(() -> saveFileDirect(b64, name, mime)); }\n        @JavascriptInterface public void saveFile(String b64, String name, String mime) { mainHandler.post(() -> saveFileDirect(b64, name, mime)); }\n        @JavascriptInterface public void toast(String msg) { mainHandler.post(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show()); }\n    }\n    @Override protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n        requestRuntimePermissions();\n        initTts();\n        initSpeechRecognizer();\n        setupWebChromeClient();\n        setupDownloadListener();\n        initBridgeInterface();\n    }\n    private void initBridgeInterface() {\n        if (getBridge() == null || getBridge().getWebView() == null) return;\n        WebView wv = getBridge().getWebView();\n        wv.getSettings().setJavaScriptEnabled(true);\n        wv.addJavascriptInterface(new NativeBridge(), \"AndroidBridge\");\n    }\n    private void saveFileDirect(String base64Data, String fileName, String mimeType) {\n        try {\n            String clean = base64Data == null ? \"\" : base64Data.trim();\n            int idx = clean.indexOf(',');\n            if (clean.startsWith(\"data:\") && idx > 0) clean = clean.substring(idx + 1);\n            byte[] bytes = Base64.decode(clean, Base64.DEFAULT);\n            String mime = (mimeType == null || mimeType.trim().isEmpty()) ? \"application/octet-stream\" : mimeType.trim();\n            String safe = (fileName == null || fileName.trim().isEmpty()) ? \"download.bin\" : fileName.trim().replaceAll(\"[\\\\\\\\/:*?\\\"<>|]\", \"_\");\n            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n                ContentValues v = new ContentValues();\n                v.put(MediaStore.Downloads.DISPLAY_NAME, safe);\n                v.put(MediaStore.Downloads.MIME_TYPE, mime);\n                v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);\n                v.put(MediaStore.Downloads.IS_PENDING, 1);\n                ContentResolver cr = getContentResolver();\n                Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);\n                if (uri == null) { Toast.makeText(this, \"MediaStore-Fehler\", Toast.LENGTH_LONG).show(); return; }\n                try (OutputStream out = cr.openOutputStream(uri)) { if (out != null) { out.write(bytes); out.flush(); } }\n                v.clear(); v.put(MediaStore.Downloads.IS_PENDING, 0); cr.update(uri, v, null, null);\n                Toast.makeText(this, \"Gespeichert: Download/\" + safe, Toast.LENGTH_SHORT).show();\n            } else {\n                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);\n                if (!dir.exists()) dir.mkdirs();\n                File f = new File(dir, safe);\n                try (FileOutputStream out = new FileOutputStream(f)) { out.write(bytes); out.flush(); }\n                Toast.makeText(this, \"Gespeichert: \" + f.getAbsolutePath(), Toast.LENGTH_SHORT).show();\n            }\n        } catch (Exception e) { Toast.makeText(this, \"Speicherfehler: \" + e.getMessage(), Toast.LENGTH_LONG).show(); }\n    }\n    private void setupDownloadListener() {\n        if (getBridge() == null || getBridge().getWebView() == null) return;\n        WebView wv = getBridge().getWebView();\n        wv.setDownloadListener((url, ua, cd, mime, len) -> {\n            if (url == null) return;\n            String name = URLUtil.guessFileName(url, cd, mime);\n            if (url.startsWith(\"data:\")) { saveFileDirect(url, name, mime); return; }\n            if (url.startsWith(\"blob:\")) {\n                String safeMime = (mime == null || mime.trim().isEmpty()) ? \"application/octet-stream\" : mime.trim();\n                String js = \"(function(){ fetch(\" + JSONObject.quote(url) + \").then(r=>r.blob()).then(b=>{ const fr=new FileReader(); fr.onload=()=>{ if(window.AndroidBridge&&window.AndroidBridge.saveFileAs){ window.AndroidBridge.saveFileAs(fr.result,\" + JSONObject.quote(name) + \",\" + JSONObject.quote(safeMime) + \"); } }; fr.readAsDataURL(b); }); })();\";\n                wv.evaluateJavascript(js, null);\n                return;\n            }\n            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));\n            req.setMimeType(mime); req.setTitle(name);\n            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);\n            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);\n            if (dm != null) dm.enqueue(req);\n        });\n    }\n              private void requestRuntimePermissions() {\n                  List<String> needed = new ArrayList<>();\n                  String[] perms = new String[] { Manifest.permission.RECORD_AUDIO,\n                      Manifest.permission.ACCESS_FINE_LOCATION,\n                      Manifest.permission.ACCESS_COARSE_LOCATION,\n                      Manifest.permission.POST_NOTIFICATIONS,\n                      Manifest.permission.BLUETOOTH_CONNECT,\n                      Manifest.permission.BLUETOOTH_SCAN };\n                  for (String p : perms) {\n                      if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) needed.add(p);\n                  }\n                  if (!needed.isEmpty()) ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_PERMISSIONS);\n              }\n    private void initTts() {\n        tts = new TextToSpeech(this, status -> {\n            if (status == TextToSpeech.SUCCESS) {\n                int langRes = tts.setLanguage(Locale.getDefault());\n                if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.GERMAN);\n                ttsReady = true;\n                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {\n                    @Override public void onStart(String id) { isSpeaking = true; }\n                    @Override public void onDone(String id) { if (id != null && id.endsWith(\"_LAST\")) { isSpeaking = false; if (continuousListening) mainHandler.post(() -> startListeningInternal()); } }\n                    @Override public void onError(String id) { isSpeaking = false; if (continuousListening) mainHandler.post(() -> startListeningInternal()); }\n                });\n            }\n        });\n    }\n    public void speakText(String text) {\n        if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) return;\n        stopListeningInternal(); isSpeaking = true;\n        List<String> chunks = new ArrayList<>();\n        for (int i = 0; i < text.trim().length(); i += TTS_CHUNK_SIZE) chunks.add(text.trim().substring(i, Math.min(text.trim().length(), i + TTS_CHUNK_SIZE)));\n        for (int i = 0; i < chunks.size(); i++) {\n            int mode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;\n            tts.speak(chunks.get(i), mode, null, \"TTS_\" + UUID.randomUUID() + (i == chunks.size() - 1 ? \"_LAST\" : \"_\" + i));\n        }\n    }\n    private void initSpeechRecognizer() {\n        if (!SpeechRecognizer.isRecognitionAvailable(this)) return;\n        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);\n        speechRecognizer.setRecognitionListener(new RecognitionListener() {\n            @Override public void onReadyForSpeech(Bundle p) {}\n            @Override public void onBeginningOfSpeech() {}\n            @Override public void onRmsChanged(float r) {}\n            @Override public void onBufferReceived(byte[] b) {}\n            @Override public void onEndOfSpeech() { if (continuousListening && !isSpeaking) mainHandler.postDelayed(() -> startListeningInternal(), 350); }\n            @Override public void onError(int e) { if (continuousListening && !isSpeaking) mainHandler.postDelayed(() -> startListeningInternal(), 600); }\n            @Override public void onResults(Bundle r) {\n                ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);\n                if (m != null && !m.isEmpty() && getBridge() != null && getBridge().getWebView() != null) {\n                    String t = JSONObject.quote(m.get(0));\n                    getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(\"window.dispatchEvent(new CustomEvent('nativeSpeechResult', { detail: \" + t + \" }));\", null));\n                }\n                if (continuousListening && !isSpeaking) mainHandler.postDelayed(() -> startListeningInternal(), 350);\n            }\n            @Override public void onPartialResults(Bundle p) {}\n            @Override public void onEvent(int t, Bundle p) {}\n        });\n    }\n    public void setContinuousListening(boolean enabled) { this.continuousListening = enabled; if (enabled) startListeningInternal(); else stopListeningInternal(); }\n    private void startListeningInternal() {\n        if (speechRecognizer == null || isSpeaking) return;\n        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);\n        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);\n        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());\n        try { speechRecognizer.startListening(intent); } catch (Exception ignored) {}\n    }\n    private void stopListeningInternal() { if (speechRecognizer != null) { try { speechRecognizer.stopListening(); speechRecognizer.cancel(); } catch (Exception ignored) {} } }\n    private void setupWebChromeClient() {\n        if (getBridge() == null || getBridge().getWebView() == null) return;\n        WebView wv = getBridge().getWebView();\n        wv.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {\n            @Override public void onPermissionRequest(final PermissionRequest req) { mainHandler.post(() -> req.grant(req.getResources())); }\n            @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {\n                if (filePathCallback != null) filePathCallback.onReceiveValue(null);\n                filePathCallback = cb;\n                try { startActivityForResult(p.createIntent(), REQ_FILE_CHOOSER); return true; } catch (Exception e) { filePathCallback = null; return false; }\n            }\n        });\n    }\n    @Override protected void onActivityResult(int req, int res, @Nullable Intent data) {\n        super.onActivityResult(req, res, data);\n        if (req == REQ_FILE_CHOOSER && filePathCallback != null) {\n            filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));\n            filePathCallback = null;\n        }\n    }\n    @Override public void onDestroy() { continuousListening = false; stopListeningInternal(); if (speechRecognizer != null) speechRecognizer.destroy(); if (tts != null) { tts.stop(); tts.shutdown(); } super.onDestroy(); }\n}\n".replace('__APP_ID__', app_id)
+          (pkg / 'MainActivity.java').write_text(java_code, encoding='utf-8')
+          PY
+      - name: Build debug APK
+        run: |
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a55-pro-cyberscanner-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk

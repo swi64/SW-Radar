@@ -1,0 +1,8 @@
+{
+  "appId": "de.swi64.a55procyberscanner",
+  "appName": "A55 Pro CyberScanner",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
